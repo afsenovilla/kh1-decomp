@@ -69,6 +69,11 @@ jobs:
           name: w2c
           path: out/pc-wasm/w2c
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blank-disc
+          path: ${{ runner.temp }}/blank.iso
+          retention-days: 3
 
   android:
     needs: pc
@@ -79,6 +84,10 @@ jobs:
         with:
           name: w2c
           path: out/pc-wasm/w2c
+      - uses: actions/download-artifact@v4
+        with:
+          name: blank-disc
+          path: ${{ runner.temp }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -114,7 +123,6 @@ jobs:
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' ||
             { tail -n 40 "$RUNNER_TEMP/emu.log"; df -h; exit 1; }
           sleep 10
-          python3 -I port/tests/pc/blank_disc.py "$RUNNER_TEMP/blank.iso"
           bash port/tests/android/emulator.sh "$RUNNER_TEMP/kh1-x86_64.apk" "$RUNNER_TEMP/blank.iso" "$RUNNER_TEMP/emu"
       - uses: actions/upload-artifact@v4
         if: always()
