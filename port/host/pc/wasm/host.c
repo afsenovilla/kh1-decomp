@@ -18,6 +18,7 @@
 #include <SDL.h>
 #ifdef __ANDROID__
 #include <GLES3/gl3.h>
+#include <android/log.h>
 #else
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL_opengl.h>
@@ -42,11 +43,10 @@ static size_t inst_bytes;
 
 static void say(const char *s) {
 #ifdef __ANDROID__
-    SDL_Log("%s", s);
-#else
+    __android_log_write(ANDROID_LOG_INFO, "kh1", s); /* (not SDL_Log: it asks Java, and this runs on any stack) */
+#endif
     fputs(s, stdout);
     fflush(stdout);
-#endif
 }
 static void leave(int code) {
 #ifdef __ANDROID__
