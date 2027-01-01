@@ -30,6 +30,10 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include "platform/mc.h"
+#ifdef _WIN32 /* host/pc/win/compat.h */
+#define mkdir(path, mode) kh1_win_mkdir(path)
+#define rename kh1_win_rename
+#endif
 
 const char *kh1_mc_root[2];
 

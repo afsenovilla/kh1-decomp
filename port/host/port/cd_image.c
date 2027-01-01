@@ -62,6 +62,8 @@ static u32 cd_now(void) { return 0; }
 #ifdef __GLIBC__ /* the 32-bit hosts: the 64-bit seek by its own name (the kit opened the file with fopen64) */
 int fseeko64(FILE *f, long long at, int whence);
 #define CD_SEEK(f, at) fseeko64(f, at, SEEK_SET)
+#elif defined(_WIN32)
+#define CD_SEEK(f, at) fseeko64(f, at, SEEK_SET)
 #else
 #define CD_SEEK(f, at) fseeko(f, (off_t)(at), SEEK_SET)
 #endif

@@ -11,6 +11,9 @@
  * with a new game, --hidden=1 opens no visible window, --fast=1 does not wait for the clock.
  * Not part of the PS2 build. */
 #define _FILE_OFFSET_BITS 64
+#ifndef __ANDROID__
+#define SDL_MAIN_HANDLED
+#endif
 #include <SDL.h>
 #include <dirent.h>
 #include <stdarg.h>

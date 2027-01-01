@@ -14,7 +14,7 @@
  * over the host's pointers past the array). */
 #define KH1_MEM_BASE 0x6A0000
 #define KH1_MEM_END 0x2000000
-#ifdef KH1_VITA
+#if defined(KH1_VITA) || defined(_WIN32) /* (PE: a section's alignment is at most 0x2000) */
 /* the Vita's executable takes two load segments, and a section aligned past the page makes a third
  * (vita-elf-create refuses it): the game reaches the slots by offsets from D_00FE0000 (objslot.c),
  * so the page is enough there */

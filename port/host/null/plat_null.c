@@ -339,6 +339,10 @@ void PlatDmaPutGifTadr(u32 v) { null_gif_tadr = v; }
 
 /* KH1_HOST_TRACE=2: host/null/dmawalk.c walks each chain a send starts.  The host owns the
  * executable's data and bss, the scratchpad and the stack. */
+#ifdef _WIN32
+#define __executable_start __image_base__
+#define end __bss_end__
+#endif
 extern char __executable_start[], end[];
 /* 2026-11-03: the image's segments where the loader put them, when the platform knows (the Vita,
  * host/vita/main.c).  A Vita loads the data segment away from its link address by a distance that changes
