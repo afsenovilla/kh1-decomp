@@ -5,7 +5,10 @@ set -euo pipefail
 APK=$1 ISO=$2 OUT=$3 P=io.github.kh1port
 D=/sdcard/Android/data/$P/files
 mkdir -p "$OUT"
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+shot() { # (small and as text too, for who reads only the log)
+  adb exec-out screencap -p > "$OUT/$1.png"
+  ! command -v convert >/dev/null || echo "picture $1 $(convert "$OUT/$1.png" -resize 800x -quality 60 jpg:- | base64 -w0)"
+}
 at() { # the middle of the view with this text
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb exec-out cat /sdcard/ui.xml | python3 -c '
