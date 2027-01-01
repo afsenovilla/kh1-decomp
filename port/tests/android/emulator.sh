@@ -7,7 +7,15 @@ D=/sdcard/Android/data/$P/files
 mkdir -p "$OUT"
 shot() { # (small and as text too, for who reads only the log)
   adb exec-out screencap -p > "$OUT/$1.png"
-  ! command -v convert >/dev/null || echo "picture $1 $(convert "$OUT/$1.png" -resize 800x -quality 60 jpg:- | base64 -w0)"
+  python3 - "$OUT/$1.png" "$1" <<'P' || true
+import base64, io, sys
+from PIL import Image
+b = io.BytesIO()
+i = Image.open(sys.argv[1]).convert("RGB")
+i.thumbnail((800, 800))
+i.save(b, "JPEG", quality=60)
+print("picture", sys.argv[2], base64.b64encode(b.getvalue()).decode())
+P
 }
 at() { # the middle of the view with this text
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
