@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KH1 port</string>
+    <string name="intro">An unofficial port. It holds nothing of the game: it needs the ISO of your own Kingdom Hearts Final Mix disc (Japanese, or with the English, Spanish or Portuguese fan patch).</string>
+    <string name="pick">Choose the ISO</string>
+    <string name="pick_again">Choose another ISO</string>
+    <string name="none">No ISO chosen yet</string>
+    <string name="play">Play</string>
+    <string name="not_disc">This file is not a disc image (.iso)</string>
+    <string name="gone">The ISO cannot be read any more. Choose it again.</string>
+    <string name="scale">Picture quality</string>
+    <string name="wide">Wide screen (16:9)</string>
+    <string name="swapox">✕ confirms, ◯ cancels</string>
+    <string name="touch">Touch controls</string>
+    <string name="skip">START skips scenes</string>
+    <string name="ended">The game closed by itself. What it said last:</string>
+    <string name="share">Share the log</string>
+    <string name="quit">Leave the game?</string>
+    <string name="quit2">What you have not saved in the game is lost.</string>
+    <string name="yes">Leave</string>
+    <string name="no">Go on</string>
+</resources>

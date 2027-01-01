@@ -1,0 +1,83 @@
+# Stage 9 (docs/native-plan.md): the port override table.  The game functions a port build (the Vita, and the ARM
+# Linux build tools/vita/build.py --linux-arm) replaces with a hand-written form, by name.  The matching C stays in
+# src/, compiled as always: tools/vita/build.py makes the name weak in its object and gives the same code the name
+# kh1c_<function>, which host/ovr's strong definition calls when its bit of the mask is 0 (config neon=MASK, host
+# KH1_HOST_NEON=MASK; every bit by default).  Host tests: tests/host/ovr_test.c on calls recorded from a Dive run.
+#
+# function	bit	override	what (game thread share in the qemu-arm profile of dive_en.txt 4,000-18,000)
+func_00162cd0	0	host/ovr/skel.c	P21: a bone's Euler angles to its matrix (~0.9 %, with libm's sinf / cosf)
+func_00162848	2	host/ovr/skel.c	a bone's point through its parent's matrix (0.46 %)
+func_00115940	3	host/ovr/coll.c	mapcoll: a map triangle against the query box (0.76 %)
+# Round 2 (shares in the qemu-arm profiles of Traverse Town, gbx_en.txt 8,000-10,050 / the Gummi flight / the Dive's fights):
+func_00107ab8	4	host/ovr/clip.c	grideff: a map grid cell's box, eight corners clipped (18.5 / 2.3 / 1.8 %)
+func_001606d0	6	host/ovr/mdl.c	mdldraw: a model's bone matrices through the camera (4.4 / 0.8 / 4.2 %)
+# Round 3 (shares in the qemu-arm profiles of the Destiny Islands jump, di_prof.txt 6,000-12,000 / Traverse Town,
+# gbx_en.txt 8,000-10,050; a return address's samples counted as its callee's, tools/host/pcprof_ra.py):
+func_0010a4d8	7	host/ovr/draw.c	objwin's quads: four vertices through a matrix, divided by w, to 12.4 (2.1 / - %)
+func_0015fd20	8	host/ovr/draw.c	mdlgs: a model's bone matrices copied into its GS packet, in qwords (3.6 / 2.7 %)
+func_00116368	9	host/ovr/coll.c	mapcoll's tree walk: each node's box against the query box (0.7 / 0.9 %)
+# #217 (docs/di-room3-cutscene.md; the qemu-arm profile of di3_scene_vita.txt 3,300-7,200, the day's-end cutscene: the
+# skeleton's pass with its products ~32 %, func_00162c5c's calls from it alone 13 %):
+func_001636d0	10	host/ovr/ik.c	the skeleton's pass: a plain bone's parent scale, position, angles, product and scaled rows in one piece
+# #225 (the same profile: the motion pass, func_001655e0 with its key curves func_00164768 and joints func_001626f0 /
+# func_00162c5c, ~4-5 %):
+func_001655e0	11	host/ovr/motion.c	the motion's pose builder: its key curves (func_00164768) evaluated inline, not a call each
+# #235: a bit within func_001655e0's override, no function of its own (with bits 1 and 11 on):
+#   func_001626f0 + func_00162c5c	12	host/ovr/motion.c	the pose builder's joints: matrix and product in one piece
+# #281 (docs/gummi-flight-profile.md candidate 4; the qemu-arm profile of the Gummi flight, gummi_vita.txt 7,250-8,500:
+# libvu0's matrix calls 18 %, most from wm.x).  Overlay functions by their native names (tools/host/ovlnative.py's
+# wm_<addr>), weakened in the overlay's objects by tools/host/census.py's link step; one bit for both:
+wm_00f65480	13	host/ovr/wmpose.c	wm.x's Gummi bone pass: each bone's Euler rotation and translation built directly, its m2 parent product 3x3
+wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(pi) once, the four products inline
+wm_00f3be50	14	host/ovr/wmobj.c	wm.x's Gummi object loop: each object's matrix and list entry in one piece, unseen ones stopped at row 3
+wm_00f29dc0	14	host/ovr/wmobj.c	wm.x's Gummi object draw: the cull from row 3 alone, the other rows for a drawn object only
+wm_00f37028	15	host/ovr/wmobj.c	wm.x's effect matrix on the course: the rotation built directly, one product (the bit also gives the object loop one curve search)
+# Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
+#   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
+#   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)
+# Event scenes in time when pictures are late (docs/game-time.md "Event scenes"; config scenetime=, not the neon= mask):
+func_001c1f80	-	host/ovr/scenetime.c	script_vm: the room script's driver, in passes of the room's own step while an event runs
+func_001c3408	-	host/ovr/scenetime.c	script_vm: the second script set's driver, the same
+func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, logged with scenelog=1, its length kept (voicehold=)
+func_001e0528	-	host/ovr/scenetime.c	voice: the script's wait while a clip plays, held while the IOP has not started it (voicehold=1)
+func_001e0498	-	host/ovr/scenetime.c	voice: the script's stop of a clip, logged when before its end
+func_0010cf38	-	host/ovr/scenetime.c	fldtext: a text object's clock, moved by the step's own time (texttime=1)
+# The script's tint filter (docs/ending-load.md "The filter on the GPU"; config tintgpu=, not the neon= mask):
+func_001e15a0	-	host/ovr/screentint.c	screen: the script's tint filter, one draw on the 3D target in place of the store, the grey loop and the load
+func_00109cd0	-	host/ovr/screentint.c	capture: the fade's load of the stored picture, left out when the filter's grey one was made by the GPU
+# Work counters (issue 187, docs/perfcount.md ppp.*; not the neon= mask): the effect stepper and one effect's step
+func_00181738	-	host/ovr/pppstep.c	ppp: the effect stepper's pass over the effect slots (resets the effects count)
+func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effects, ppp.parts)
+# Cutscene skip runs (issue 186, docs/di-room3-game-stall.md; config pppffwd=, not the neon= mask): with the two above,
+# each live effect stepped once a skip run's pass, its time still run through the 128 vblanks
+func_00183878	-	host/ovr/pppstep.c	ppp: an effect's end-of-step check (in a skip run, after its first: the time and the end test only)
+# The GS worker's senders (docs/gs-worker-ops.md; not the neon= mask): the GS packet send helper's caller noted, so the
+# `gs senders` line names the code that built the packet, not the helper
+func_00237018	-	host/ovr/gspkt.c	gspkt: the GS packet send helper (DMA channel 2), its caller the send's sender
+# The Gummi flight's shots (log only, host/ovr/gumshot.c, "kh1-gumshot:" lines): the spawn, the laser's task, wm.x's
+# effect table and the main ELF's pack item start, each calling the game's own code unchanged
+wm_00f2cfd8	-	host/ovr/gumshot.c	gumshot: wm.x's shot spawn (guns 58-60 logged)
+wm_00f2ee48	-	host/ovr/gumshot.c	gumshot: the laser shot's task (starts, ends, frames lived)
+wm_00f680f8	-	host/ovr/gumshot.c	gumshot: wm.x's effect table, a free entry (full counted)
+func_00176488	-	host/ovr/gumshot.c	gumshot: start a pack item (failures logged)
+wm_00f2c518	-	host/ovr/gumshot.c	gumshot: the flight's setup (buttons, boost kind, speeds) logged
+wm_00f2fa68	-	host/ovr/gumshot.c	gumshot: the boost (counted)
+wm_00f2fcf8	-	host/ovr/gumshot.c	gumshot: the brake (counted)
+wm_00f2fc50	-	host/ovr/gumshot.c	gumshot: the brake's release (counted)
+# #318 (docs/native-map-renderer.md "C2 at the call"; config natmapcall=3, not the neon= mask): the map grid's chains
+# drawn at the call (dmawalk.c kh1_dma_nmc_call), not sent; natmapcall=2 or lower runs the game's C as it is
+func_00107d30	-	host/ovr/grideff.c	grideff: a grid list's draw task, its chain handed to natmap at the task, not sent
+# natra-chains (docs/native-renderer-a.md "The map's P0 / P3 lists without their chains"; config natch=, not the neon=
+# mask): P0's and P3's lists kept as pointers into the map file's cell table, not written as REF chains; natch=0 runs
+# the game's C as it is
+func_00107548	-	host/ovr/natch.c	grideff: the cells through the camera, P0's list kept from the cell table (P2's as before)
+func_00107c48	-	host/ovr/natch.c	grideff: P3's list (the cells' mesh B) kept from the cell table
+# ncblock (docs/native-renderer-a.md "The cells outside the view by blocks"; config ncblock=, not the neon= mask): the
+# grid file's read, counted, so natch.c builds its blocks' boxes again
+func_00106ed0	-	host/ovr/natch.c	grideff: the map grid file's read (ncblock's boxes made again after it)
+# The HUD's button icons with swapox=1 (config swapicons=, not the neon= mask):
+func_0024aa48	-	host/ovr/hudicons.c	ui: a HUD sprite's packet; with swapox=1 the circle icon drawn as the cross and back (swapicons=1)
+func_0023e160	-	host/ovr/hudfan.c	gauge: an HP / MP gauge arc; with hudnat=1 written as a native packet (no GIF decode on the GS worker)
+func_00244a10	-	host/ovr/hudicons.c	counter: a munny pickup; counts the starts for the Vita's hudadd log (re-armed per start)
+# #538: two variables that are one image on the PS2 (hudicons.c; no switch: without it the rows are another variable's bytes)
+func_00239368	-	host/ovr/hudicons.c	hud: the HUD's palette sheet put together from its two variables, then uploaded (munny and EXP numbers, marks)

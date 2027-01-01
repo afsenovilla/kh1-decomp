@@ -1,0 +1,133 @@
+# The port (docs/port.md) for Linux, Windows and Android, from the sources alone: no game file is needed.
+name: port
+
+on:
+  push:
+    branches: [main]
+    paths: [port/**, src/**, include/**, ovl/**, nonmatchings/**, functions.tsv, .github/workflows/port.yml]
+  pull_request:
+    paths: [port/**, src/**, include/**, ovl/**, nonmatchings/**, functions.tsv, .github/workflows/port.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pc:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04 # (the runner's own packages leave no room for the i386 ones)
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          dpkg --add-architecture i386
+          apt-get update -qq
+          apt-get install -y -qq ca-certificates curl git python3 xauth cmake ninja-build g++ gcc gcc-multilib binutils-mips-linux-gnu gcc-mingw-w64-i686 xvfb \
+            libsdl2-dev:i386 libgl1-mesa-dri:i386 libegl1:i386 libgles2:i386 >/dev/null
+          apt-get install -y -qq libsdl2-2.0-0 libgl1-mesa-dri libegl1 libgles2 libgl-dev >/dev/null
+          V=2.30.11
+          curl -fsSL -o "$RUNNER_TEMP/sdl.tgz" "https://github.com/libsdl-org/SDL/releases/download/release-$V/SDL2-devel-$V-mingw.tar.gz"
+          echo "0590db0a47b564aab92499ed03eaa75db9aee17c371080caa3b05df9d49d9ff9  $RUNNER_TEMP/sdl.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/sdl.tgz" -C "$RUNNER_TEMP"
+          echo "SDL2_MINGW=$RUNNER_TEMP/SDL2-$V/i686-w64-mingw32" >> "$GITHUB_ENV"
+      - name: Linux
+        run: python3 port/build.py
+      - name: Windows
+        run: python3 port/build.py --windows
+      - name: Renderer test
+        run: xvfb-run -a sh build/port/tests/pc/run.sh
+      - name: Start on a disc with no game data
+        run: |
+          python3 -I build/port/tests/pc/blank_disc.py out/blank.iso
+          SDL_AUDIODRIVER=dummy timeout 60 xvfb-run -a out/pc-linux/kh1 --discany=1 --frames=300 --hidden=1 out/blank.iso | tail -5
+          grep "300 frames" out/pc-linux/kh1.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kh1-windows
+          path: out/pc-windows/kh1.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kh1-linux
+          path: out/pc-linux/kh1
+      - name: wasi-sdk and wasm2c
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wasi.tgz" https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-22/wasi-sdk-22.0-linux.tar.gz
+          echo "fa46b8f1b5170b0fecc0daf467c39f44a6d326b80ced383ec4586a50bc38d7b8  $RUNNER_TEMP/wasi.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/wasi.tgz" -C "$RUNNER_TEMP"
+          W="$RUNNER_TEMP/wabt"
+          git clone -q --depth 1 --branch 1.0.36 --recurse-submodules --shallow-submodules https://github.com/WebAssembly/wabt "$W"
+          test "$(git -C "$W" rev-parse HEAD)" = 3e826ecde1adfba5f88d10d361131405637e65a3
+          cmake -S "$W" -B "$W/b" -G Ninja -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DCMAKE_BUILD_TYPE=Release >/dev/null
+          ninja -C "$W/b" wasm2c >/dev/null
+          { echo "WASI_SDK=$RUNNER_TEMP/wasi-sdk-22.0"; echo "WASM2C=$W/b/wasm2c"; echo "WASM2C_RT=$W/wasm2c"; } >> "$GITHUB_ENV"
+      - name: 64 bits
+        run: python3 port/build.py --wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: w2c
+          path: out/pc-wasm/w2c
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blank-disc
+          path: out/blank.iso # (runner.temp is another path in a container)
+          retention-days: 3
+
+  android:
+    needs: pc
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2c
+          path: out/pc-wasm/w2c
+      - uses: actions/download-artifact@v4
+        with:
+          name: blank-disc
+          path: ${{ runner.temp }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Android SDK and SDL2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;27.2.12479018" \
+            "emulator" "platform-tools" "system-images;android-34;default;x86_64" >/dev/null
+          V=2.30.11
+          curl -fsSL -o "$RUNNER_TEMP/sdl.tgz" "https://github.com/libsdl-org/SDL/releases/download/release-$V/SDL2-$V.tar.gz"
+          echo "8b8d4aef2038533da814965220f88f77d60dfa0f32685f80ead65e501337da7f  $RUNNER_TEMP/sdl.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/sdl.tgz" -C "$RUNNER_TEMP"
+          { echo "SDL2_SOURCE=$RUNNER_TEMP/SDL2-$V"; echo "NDK_VERSION=27.2.12479018"; } >> "$GITHUB_ENV"
+      - name: App for the emulator
+        run: bash port/android/package.sh "$RUNNER_TEMP/kh1-x86_64.apk" x86_64
+      - name: App
+        run: VERSION_NAME=dev-${GITHUB_SHA::7} bash port/android/package.sh "$RUNNER_TEMP/apk/kh1.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kh1-android
+          path: ${{ runner.temp }}/apk/kh1.apk
+      - name: Start it in an emulator, on a disc with no game data
+        timeout-minutes: 15
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" # (avdmanager and the emulator look in different places without it)
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n t -k "system-images;android-34;default;x86_64" -d pixel_5
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 \
+            > "$RUNNER_TEMP/emu.log" 2>&1 &
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' ||
+            { tail -n 40 "$RUNNER_TEMP/emu.log"; df -h; exit 1; }
+          pip install -q --break-system-packages Pillow || true # (the pictures in the log)
+          sleep 10
+          bash port/tests/android/emulator.sh "$RUNNER_TEMP/kh1-x86_64.apk" "$RUNNER_TEMP/blank.iso" "$RUNNER_TEMP/emu"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: ${{ runner.temp }}/emu
+          if-no-files-found: ignore

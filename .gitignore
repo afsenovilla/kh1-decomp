@@ -39,6 +39,8 @@ eboot.bin
 
 # ---- Build outputs and fetched tools ----
 /out/
+# the PC port's tree of links (port/build.py)
+/build/
 /tools/toolchain/
 objdiff.json
 __pycache__/
