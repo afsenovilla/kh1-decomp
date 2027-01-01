@@ -6,7 +6,7 @@ port built from this code lives in its own repository,
 Docs here that name `host/`, `tools/host/`, `tools/vu/`, `tools/vita/`, `tests/host/` or
 the `vita-*` and `native-*` docs mean paths in kh1-vita, where those files moved.
 
-A PC (and, later, Android) port is in [port/](port/README.md).
+A PC and Android port is in [port/](port/README.md).
 
 Target: **Kingdom Hearts Final Mix**, main executable `SLPS_251.98`
 (SHA-256 `1993a4da…`, pinned in `kh1.toml`). See
