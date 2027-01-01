@@ -40,8 +40,8 @@ jobs:
         run: xvfb-run -a sh build/port/tests/pc/run.sh
       - name: Start on a disc with no game data
         run: |
-          python3 -I build/port/tests/pc/blank_disc.py "$RUNNER_TEMP/blank.iso"
-          SDL_AUDIODRIVER=dummy timeout 60 xvfb-run -a out/pc-linux/kh1 --discany=1 --frames=300 --hidden=1 "$RUNNER_TEMP/blank.iso" | tail -5
+          python3 -I build/port/tests/pc/blank_disc.py out/blank.iso
+          SDL_AUDIODRIVER=dummy timeout 60 xvfb-run -a out/pc-linux/kh1 --discany=1 --frames=300 --hidden=1 out/blank.iso | tail -5
           grep "300 frames" out/pc-linux/kh1.log
       - uses: actions/upload-artifact@v4
         with:
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: blank-disc
-          path: ${{ runner.temp }}/blank.iso
+          path: out/blank.iso # (runner.temp is another path in a container)
           retention-days: 3
 
   android:
