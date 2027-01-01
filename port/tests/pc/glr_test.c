@@ -239,10 +239,18 @@ static void geometry(void) {
     fails += bad != 0;
 }
 
+#ifdef KH1_WASM /* (tests/pc/glr_wasm.py) */
+#define main __attribute__((export_name("kh1_main"))) kh1_main
+#endif
 int main(int argc, char **argv) {
     int es = argc > 1 && !strcmp(argv[1], "es");
-    SDL_Window *win;
     static u8 vm[KH1_RING_FRAMES * 4 << 20], um[KH1_RING_FRAMES * 2 << 20];
+#ifdef KH1_WASM
+    argv++, argc--; /* --base= */
+    es = argc > 1 && !strcmp(argv[1], "es");
+    if (!kh1_host_window(640, 448, 0, 0, 1, &es) || kh1_glr_init(0, es)) return 1;
+#else
+    SDL_Window *win;
     setvbuf(stdout, 0, _IOLBF, 0);
     if (SDL_Init(SDL_INIT_VIDEO)) return printf("glr_test: %s\n", SDL_GetError()), 2;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
@@ -251,6 +259,7 @@ int main(int argc, char **argv) {
     win = SDL_CreateWindow("glr_test", 0, 0, 640, 448, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (!win || !SDL_GL_CreateContext(win)) return printf("glr_test: %s\n", SDL_GetError()), 2;
     if (kh1_glr_init(SDL_GL_GetProcAddress, es)) return 1;
+#endif
     kh1_gsmem_reset();
     kh1_cmd_init(&r, vm, 4 << 20, um, 2 << 20);
     { /* the parts apart, so that run.sh has them side by side */
@@ -264,5 +273,6 @@ int main(int argc, char **argv) {
             }
     }
     printf("glr_test: %s\n", fails ? "FAIL" : "ok");
+    fflush(stdout);
     return fails != 0;
 }

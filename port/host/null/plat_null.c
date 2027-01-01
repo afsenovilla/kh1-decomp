@@ -342,6 +342,9 @@ void PlatDmaPutGifTadr(u32 v) { null_gif_tadr = v; }
 #ifdef _WIN32
 #define __executable_start __image_base__
 #define end __bss_end__
+#elif defined(__wasm__)
+#define __executable_start __global_base
+#define end __heap_base
 #endif
 extern char __executable_start[], end[];
 /* 2026-11-03: the image's segments where the loader put them, when the platform knows (the Vita,

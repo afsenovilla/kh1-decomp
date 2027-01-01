@@ -28,9 +28,11 @@
 #include "cg2glsl.h"
 #include "glr.h"
 
+#ifndef KH1_WASM
 #define X(n) __typeof__(gl##n) *q##n;
 KH1_GL_LIST(X)
 #undef X
+#endif
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
@@ -536,13 +538,15 @@ int kh1_glr_init(void *(*getproc)(const char *name), int gles) {
     GLint n = 0, v = 0;
     u32 x, y;
     GLuint vs, f;
+#ifndef KH1_WASM
 #define X(n) if (!(q##n = (__typeof__(q##n))getproc("gl" #n))) { kh1_pc_log("kh1-gl: no gl" #n "\n"); return -1; }
     KH1_GL_LIST(X)
 #undef X
+#endif
     es = gles;
     head = es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" : "#version 330 core\n";
     kh1_pc_log("kh1-gl: %s, %s\n", (const char *)qGetString(GL_VERSION), (const char *)qGetString(GL_RENDERER));
-#ifndef KH1_GLES
+#if !defined(KH1_GLES) && !defined(KH1_WASM)
     { /* GXM's depth range as it is, with no loss of a 32-bit float depth's precision near 0 */
         void (APIENTRY *cc)(GLenum, GLenum) = (void (APIENTRY *)(GLenum, GLenum))getproc("glClipControl");
         GLint ma = 0, mi = 0;

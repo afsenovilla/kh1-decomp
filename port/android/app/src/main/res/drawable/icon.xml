@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a keyhole, drawn for the port: nothing of the game's art -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp"
+    android:viewportWidth="96" android:viewportHeight="96">
+    <path android:fillColor="#16264f" android:pathData="M20,4H76A16,16 0 0 1 92,20V76A16,16 0 0 1 76,92H20A16,16 0 0 1 4,76V20A16,16 0 0 1 20,4Z" />
+    <path android:fillColor="#f3d27a" android:pathData="M48,22A15,15 0 0 1 56,49.7L62,74H34L40,49.7A15,15 0 0 1 48,22Z" />
+</vector>

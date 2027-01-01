@@ -175,9 +175,11 @@ def main():
     ap.add_argument("--headless", action="store_true", help="host/null/main.c's runner, with no window")
     ap.add_argument("--windows", action="store_true", help="out/pc-windows/kh1.exe, by mingw-w64 (needs $SDL2_MINGW, SDL's "
                     "SDL2-devel-*-mingw package's i686-w64-mingw32 folder, and a Linux build made before: it writes the data map)")
+    ap.add_argument("--wasm", action="store_true", help="out/pc-wasm/w2c, the program as C for 64-bit systems (tools/pc/wasm.py)")
+    ap.add_argument("--native", action="store_true", help="with --wasm: also out/pc-wasm/kh1w, that C compiled for this machine")
     ap.add_argument("--opt", default="-O2")
     a = ap.parse_args()
-    out = os.path.join(ROOT, "out", "pc-headless" if a.headless else "pc-windows" if a.windows else "pc-linux")
+    out = os.path.join(ROOT, "out", "pc-headless" if a.headless else "pc-windows" if a.windows else "pc-wasm" if a.wasm else "pc-linux")
     cc = "gcc"
     os.makedirs(out, exist_ok=True)
     os.makedirs(os.path.join(ROOT, "out/gen"), exist_ok=True)
@@ -197,6 +199,13 @@ def main():
         census.nm = lambda objs, defined: census_nm(objs, defined) | {n[5:] for n in census_nm(objs, True)
                                                                       if defined and n.startswith("kh1c_")}
         os.environ["KH1_WIN_OVR"] = " ".join(census.ovr_names(False) + census.ovr_names(True))
+    inner = {}
+    if a.wasm:
+        import wasm
+        cc = os.path.join(ROOT, "tools/pc/wasmcc.py")
+        if not os.path.exists(os.path.join(ROOT, "out/gen/data.tsv")):
+            sys.exit("pc: no data map: make the Linux build first")
+        census.nm = wasm.nm
     census.OUT = out
     census.DISC_ZERO = True
     census.CFLAGS[:] = [f for f in census.CFLAGS if f != "-O1"] + census.FLOAT_CFLAGS + [a.opt, "-ffp-contract=off", "-fno-ipa-ra"]
@@ -209,9 +218,16 @@ def main():
         print("  %s: %s" % (p, errs[0]))
     if bad:
         return 1
-    data = zero_pieces(out, a.windows)
+    if a.wasm:
+        for p, _ok, _e in res:
+            wasm.rename_overrides(os.path.join(out, p + ".o"), set(census.ovr_names(False)))
+        data, inner = wasm.data_pieces(out)
+    else:
+        data = zero_pieces(out, a.windows)
     # the port's replacements of some game functions (host/ovr: HUD icons, the text's clock, renderer B's native path)
-    if not a.windows:  # (wincc.py does it there)
+    if a.wasm:  # (the overlays' functions are renamed as they are compiled: tools/host/ovlnative.py's objects)
+        census.ovr_overlay = lambda objs: [wasm.rename_overrides(o, set(census.ovr_names(True))) for o in objs]
+    elif not a.windows:  # (wincc.py does it there)
         census.apply_overrides(res)
         census.OVR_TOOLS = ("readelf", "objcopy", "nm")
     census.PLATFORM_DIRS.append(("ovr", ()))
@@ -220,17 +236,19 @@ def main():
         census.PLATFORM_DIRS.append(("pc", ()))
         if a.windows:
             census.PLATFORM_DIRS.append(("pc/win", ()))
-        sdl = ["-I" + os.path.join(sdl_win, "include/SDL2")] if a.windows else subprocess.run(["sdl2-config", "--cflags"], capture_output=True, text=True).stdout.split()
+        sdl = ["-I" + os.path.join(sdl_win, "include/SDL2")] if a.windows else ["-idirafter", "/usr/include"] if a.wasm else subprocess.run(["sdl2-config", "--cflags"], capture_output=True, text=True).stdout.split()
         flags = census.platform_flags
         census.platform_flags = lambda d, f: flags(d, f) + (sdl + ["-Ihost/null", "-Ihost/pc"] if d == "pc" else [])
     # (datamap refuses to run without the file; only its name is used here: load() above answers for it)
     isfile = Path.is_file
     Path.is_file = lambda s: True if s.name == "SLPS_251.98" else isfile(s)
-    if not a.windows:
+    if not a.windows and not a.wasm:
         datamap.write_data_map(ROOT, [os.path.join(out, p + ".o") for p, _ok, _e in res] + data)
     Path.is_file = isfile
     census.assemble_data = lambda: data
     census.link_census(res, cc, jobs=os.cpu_count() or 4)
+    if a.wasm:
+        return wasm.link(out, census.link_census.objs, inner, a.native)
     if a.windows:
         return link_windows(out, census.link_census.objs, sdl_win)
     if not a.headless:

@@ -4,6 +4,7 @@
     python3 port/build.py                  # out/pc-linux/kh1
     python3 port/build.py --windows        # out/pc-windows/kh1.exe
     python3 port/build.py --headless       # out/pc-headless/kh1-host, the runner with no window
+    python3 port/build.py --wasm           # out/pc-wasm/w2c, the 64-bit program as C, for port/android (after the first)
 
 The port's sources come from ShayVD/kh1-vita, a repository that holds this one as its `decomp` folder and links to
 what it takes from it.  The same tree is laid out here as links in build/port (git-ignored): port/'s host, tools,

@@ -13,6 +13,46 @@ extern void (*kh1_snd_started)(void);
 extern int kh1_snd_wanted;
 
 #define RATE 48000
+#ifdef KH1_WASM /* no threads: each frame mixes what the output has played since the last one (host/pc/main.c) */
+static int on, started;
+u32 kh1_pc_snd_short;
+static void none(void) {}
+static void start(void) {
+    if (started) return;
+    kh1_snd_threads_begin();
+    started = 1;
+}
+void kh1_pc_movie_step(void);
+void kh1_pc_audio_step(void) {
+    static s16 tick[400], buf[400];
+    u32 lead = (u32)(kh1_pc.audio_ms < 35 ? 35 : kh1_pc.audio_ms > 250 ? 250 : kh1_pc.audio_ms) * RATE / 1000, have, i;
+    kh1_pc_movie_step();
+    if (!on) return;
+    have = kh1_host_audio_queued();
+    if (!have && started) kh1_pc_snd_short++;
+    for (; have < lead; have += 200) {
+        int n = 0, tries;
+        for (tries = 0; started && !n && tries < 8; tries++) {
+            kh1_snd_tick_step();
+            n = kh1_snd_mix_step(tick);
+        }
+        if (n > 0) memcpy(buf, tick, sizeof buf);
+        else memset(buf, 0, sizeof buf);
+        kh1_pc_movie_mix(buf, 200);
+        if (kh1_pc.volume < 100)
+            for (i = 0; i < 400; i++) buf[i] = (s16)(buf[i] * kh1_pc.volume / 100);
+        kh1_host_audio_push(buf, 200);
+    }
+}
+int kh1_pc_audio_on(void) { return on; }
+void kh1_pc_audio_init(void) {
+    if (!kh1_pc.sound || !(on = kh1_host_audio_open())) return;
+    kh1_snd_set_lock(none, none);
+    kh1_snd_started = start;
+    kh1_snd_wanted = 1;
+}
+void kh1_pc_audio_quit(void) { on = 0; }
+#else
 #define RING 16384u /* stereo pairs, a power of two */
 static s16 ring[RING * 2];
 static SDL_atomic_t wr, rd, quit;
@@ -81,8 +121,6 @@ static void start(void) {
 }
 
 int kh1_pc_audio_on(void) { return dev != 0; }
-void kh1_pc_audio_lock(void) { if (dev) SDL_LockAudioDevice(dev); }
-void kh1_pc_audio_unlock(void) { if (dev) SDL_UnlockAudioDevice(dev); }
 
 void kh1_pc_audio_init(void) {
     SDL_AudioSpec want, got;
@@ -120,3 +158,4 @@ void kh1_pc_audio_quit(void) {
     if (dev) SDL_CloseAudioDevice(dev);
     dev = 0;
 }
+#endif

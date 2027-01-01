@@ -78,8 +78,10 @@ extern unsigned char D_002A6890[]; /* brightfade.c's frame copy: the display buf
 extern s32 D_00495258, D_00495260; /* thread.c: the worker thread's semaphore and its frame one */
 
 KH1PcConfig kh1_pc = { "", 0, 1280, 720, 2.0f, 1, 1, 100, 0, 1, 0, 0, 1, 1, 1, 1, 45 };
+#ifndef KH1_WASM
 static SDL_Window *win;
 static SDL_GLContext gl;
+#endif
 static char base[1024]; /* the folder of the config, the log and the saves */
 static char mc_dir[1100];
 static FILE *logfile;
@@ -97,8 +99,12 @@ void kh1_pc_log(const char *fmt, ...) {
         fflush(logfile);
         va_end(b);
     }
-#ifdef __ANDROID__
-    SDL_LogMessageV(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_INFO, fmt, ap);
+#ifdef KH1_WASM
+    {
+        static char line[2048];
+        vsnprintf(line, sizeof line, fmt, ap);
+        kh1_host_log(line);
+    }
 #else
     vfprintf(stderr, fmt, ap);
 #endif
@@ -107,15 +113,21 @@ void kh1_pc_log(const char *fmt, ...) {
 
 static void quit(int code) {
     kh1_pc_audio_quit();
+#ifndef KH1_WASM
     if (gl) SDL_GL_DeleteContext(gl);
     if (win) SDL_DestroyWindow(win);
     SDL_Quit();
+#endif
     if (logfile) fclose(logfile);
     exit(code);
 }
 static void stop(const char *title, const char *text) {
     kh1_pc_log("%s: %s\n", title, text);
+#ifdef KH1_WASM
+    if (!hidden) kh1_host_message(title, text);
+#else
     if (!hidden) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, win);
+#endif
     quit(1);
 }
 
@@ -243,6 +255,31 @@ static void disc_open(void) {
 }
 
 /* ---- the window ---- */
+static int lost_focus;
+#ifdef KH1_WASM
+static void window_open(void) {
+    int es = 0;
+    if (!kh1_host_window(kh1_pc.width, kh1_pc.height, kh1_pc.fullscreen, kh1_pc.vsync && !hidden && !fast, hidden, &es) ||
+        kh1_glr_init(0, es))
+        stop("Kingdom Hearts Final Mix", "The graphics hardware has no OpenGL 3.3 or OpenGL ES 3.0.");
+}
+void kh1_pc_poll(void) {
+    int e;
+    while ((e = kh1_host_poll())) {
+        if (e == KH1_EV_QUIT) {
+            kh1_pc_log("closed at frame %lu\n", frames);
+            quit(0);
+        }
+        if (e == KH1_EV_FULLSCREEN) kh1_host_fullscreen(kh1_pc.fullscreen = !kh1_pc.fullscreen);
+        if (e == KH1_EV_HIDE) lost_focus = 1;
+        if (e == KH1_EV_SHOW) lost_focus = 0;
+    }
+}
+#define window_size(w, h) kh1_host_size(w, h)
+#define window_swap() kh1_host_swap()
+#else
+#define window_size(w, h) SDL_GL_GetDrawableSize(win, w, h)
+#define window_swap() SDL_GL_SwapWindow(win)
 static void window_open(void) {
     u32 fl = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     int es = 0;
@@ -271,7 +308,6 @@ static void window_open(void) {
     SDL_ShowCursor(kh1_pc.fullscreen ? SDL_DISABLE : SDL_ENABLE);
 }
 
-static int lost_focus;
 void kh1_pc_poll(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -291,6 +327,7 @@ void kh1_pc_poll(void) {
         kh1_pc_pad_event(&e);
     }
 }
+#endif
 
 /* ---- the frame ---- */
 static int copied; /* the frame copy was sent: the display target is a whole picture (host/vita/display.c) */
@@ -328,7 +365,7 @@ static void write_shot(void) {
     int w, h, x, y;
     u8 *p;
     FILE *f;
-    SDL_GL_GetDrawableSize(win, &w, &h);
+    window_size(&w, &h);
     if (!(p = malloc((size_t)w * h * 4)) || !(f = fopen(shot, "wb"))) return;
     kh1_glr_window(w, h, p);
     fprintf(f, "P6\n%d %d\n255\n", w, h);
@@ -341,11 +378,11 @@ static void write_shot(void) {
 static void show(void) {
     int w, h, mw, mh, fresh;
     const u32 *m = kh1_pc_movie_picture(&mw, &mh, &fresh);
-    SDL_GL_GetDrawableSize(win, &w, &h);
+    window_size(&w, &h);
     if (m) kh1_glr_picture(m, mw, mh, 448.0f / 480.0f, fresh, w, h);
     else kh1_glr_present(w, h, kh1_pc.wide ? 16.0f / 9.0f : 4.0f / 3.0f);
     if (shot && max_frames && frames >= max_frames) write_shot();
-    SDL_GL_SwapWindow(win);
+    window_swap();
 }
 
 static void vblank_tick(void) {
@@ -389,6 +426,9 @@ void kh1_host_vblank(void) {
     gpu_frame(i);
     show();
     kh1_pc_poll();
+#ifdef KH1_WASM
+    kh1_pc_audio_step();
+#endif
     while (lost_focus) { /* minimised: the game waits */
         SDL_Delay(50);
         kh1_pc_poll();
@@ -427,9 +467,20 @@ int kh1_ovl_entry(int cmd, int arg) {
     return 0;
 }
 
+#ifdef KH1_WASM
+/* host.c calls it with the options and, before them, --base=DIR/ */
+__attribute__((export_name("kh1_main"))) int kh1_main(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
     int i;
     char p[1100], *b;
+#ifdef KH1_WASM
+    if (argc > 1 && !strncmp(argv[1], "--base=", 7)) {
+        snprintf(base, sizeof base, "%s", argv[1] + 7);
+        argv++, argc--;
+    }
+#else
 #if defined(__SSE__)
     _mm_setcsr(_mm_getcsr() | 0x8040); /* denormals to zero, as the EE (before the coroutines copy it) */
 #endif
@@ -439,9 +490,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
-#ifdef __ANDROID__
-    snprintf(base, sizeof base, "%s/", SDL_AndroidGetExternalStoragePath());
-#else
     if ((b = SDL_GetBasePath())) {
         snprintf(base, sizeof base, "%s", b);
         SDL_free(b);

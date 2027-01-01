@@ -21,8 +21,13 @@ void kh1_cd_image_reader_close(void *r);
 enum { S_FREE, S_READY };
 
 static struct { u8 *yuv; int state, index; } slot[SLOTS];
+#ifdef KH1_WASM
+#define SDL_LockMutex(m) ((void)0)
+#define SDL_UnlockMutex(m) ((void)0)
+#else
 static SDL_mutex *lock;
 static SDL_Thread *th;
+#endif
 static void *reader;
 static KH1MvdHeader head;
 static u32 file_lsn, file_size, *offs;
@@ -38,68 +43,87 @@ static int last_poll_clock; static Uint32 stall;
 
 static int due(void) { return (int)(clock_n / PER_PIC); }
 
-static int SDLCALL run(void *arg) {
+static int at; /* the next picture to read */
+/* one chunk read, unpacked and decoded: 0 when there is no room for it yet, -1 at the movie's end */
+static int step(void) {
     static s16 pcm[KH1_MVD_SOUND_FRAMES * 2];
-    int k, i, s, stop = 0;
-    (void)arg;
-    for (k = 0; k < head.pictures && !stop; k++) {
-        u32 a = head.data + offs[k], b = head.data + offs[k + 1], first = a >> 11;
-        KH1MvdChunk c;
-        int si = -1;
-        if (b <= a || b > file_size) break;
-        for (;;) { /* a free picture, and room for the chunk's sound */
-            SDL_LockMutex(lock);
-            for (i = 0, si = -1; i < SLOTS && si < 0; i++)
-                if (slot[i].state == S_FREE) si = i;
-            s = RING - (int)(ring_w - ring_r) >= KH1_MVD_MAX_SOUND * KH1_MVD_SOUND_FRAMES;
-            stop = quit;
-            SDL_UnlockMutex(lock);
-            if ((si >= 0 && s) || stop) break;
-            SDL_Delay(2);
-        }
-        if (stop) break;
-        if (!kh1_cd_image_reader_read(reader, file_lsn + first, ((b + 2047) >> 11) - first, chunk) ||
-            kh1_mvd_chunk(chunk + (a - (first << 11)), (int)(b - a), &c)) {
-            kh1_pc_log("movie: picture %d could not be read, the movie ends there\n", k);
-            break;
-        }
-        for (s = 0; s < c.nsound; s++) {
-            if (c.sound_mode[s] == 1 || kh1_mvd_sound(c.sound[s], c.sound_len[s], c.sound_mode[s], pcm)) continue;
-            SDL_LockMutex(lock);
-            for (i = 0; i < KH1_MVD_SOUND_FRAMES; i++) {
-                u32 at = (ring_w + (u32)i) % RING * 2;
-                ring[at] = pcm[2 * i];
-                ring[at + 1] = pcm[2 * i + 1];
-            }
-            ring_w += KH1_MVD_SOUND_FRAMES;
-            SDL_UnlockMutex(lock);
-        }
-        /* (a picture already late is not decoded, except the last one) */
+    int k = at, i, s, si = -1, stop;
+    u32 a, b, first;
+    KH1MvdChunk c;
+    if (k >= head.pictures) return -1;
+    a = head.data + offs[k], b = head.data + offs[k + 1], first = a >> 11;
+    if (b <= a || b > file_size) return -1;
+    SDL_LockMutex(lock);
+    for (i = 0; i < SLOTS && si < 0; i++)
+        if (slot[i].state == S_FREE) si = i;
+    s = RING - (int)(ring_w - ring_r) >= KH1_MVD_MAX_SOUND * KH1_MVD_SOUND_FRAMES;
+    stop = quit;
+    SDL_UnlockMutex(lock);
+    if (stop) return -1;
+    if (si < 0 || !s) return 0;
+    at++;
+    if (!kh1_cd_image_reader_read(reader, file_lsn + first, ((b + 2047) >> 11) - first, chunk) ||
+        kh1_mvd_chunk(chunk + (a - (first << 11)), (int)(b - a), &c)) {
+        kh1_pc_log("movie: picture %d could not be read, the movie ends there\n", k);
+        return -1;
+    }
+    for (s = 0; s < c.nsound; s++) {
+        if (c.sound_mode[s] == 1 || kh1_mvd_sound(c.sound[s], c.sound_len[s], c.sound_mode[s], pcm)) continue;
         SDL_LockMutex(lock);
-        s = due();
+        for (i = 0; i < KH1_MVD_SOUND_FRAMES; i++) {
+            u32 w = (ring_w + (u32)i) % RING * 2;
+            ring[w] = pcm[2 * i];
+            ring[w + 1] = pcm[2 * i + 1];
+        }
+        ring_w += KH1_MVD_SOUND_FRAMES;
         SDL_UnlockMutex(lock);
-        if (c.picture && (k + 2 >= s || k == head.pictures - 1)) {
-            u8 *y = slot[si].yuv;
-            int n = head.width * head.height;
-            if (kh1_mvd_picture(c.picture, c.picture_len, head.width, head.height, y, head.width, y + n, y + n * 5 / 4,
-                                head.width / 2) == 0) {
-                SDL_LockMutex(lock);
-                slot[si].index = k;
-                slot[si].state = S_READY;
-                SDL_UnlockMutex(lock);
-            }
+    }
+    /* (a picture already late is not decoded, except the last one) */
+    SDL_LockMutex(lock);
+    s = due();
+    SDL_UnlockMutex(lock);
+    if (c.picture && (k + 2 >= s || k == head.pictures - 1)) {
+        u8 *y = slot[si].yuv;
+        int n = head.width * head.height;
+        if (kh1_mvd_picture(c.picture, c.picture_len, head.width, head.height, y, head.width, y + n, y + n * 5 / 4,
+                            head.width / 2) == 0) {
+            SDL_LockMutex(lock);
+            slot[si].index = k;
+            slot[si].state = S_READY;
+            SDL_UnlockMutex(lock);
         }
     }
+    return 1;
+}
+static void ended(void) {
     SDL_LockMutex(lock);
     done = 1;
     SDL_UnlockMutex(lock);
+}
+#ifdef KH1_WASM /* no threads: a few pictures ahead each frame (audio.c's step calls it) */
+void kh1_pc_movie_step(void) {
+    int i, r = 1;
+    if (!playing || done) return;
+    for (i = 0; i < 2 && r > 0; i++) r = step();
+    if (r < 0) ended();
+}
+#else
+static int SDLCALL run(void *arg) {
+    int r;
+    (void)arg;
+    while ((r = step()) >= 0)
+        if (!r) SDL_Delay(2);
+    ended();
     return 0;
 }
+#endif
 
 /* on SDL's audio thread */
 void kh1_pc_movie_mix(s16 *out, int frames) {
     int i;
+#ifndef KH1_WASM
     if (!lock) return;
+#endif
     SDL_LockMutex(lock);
     if (playing && !paused) {
         u32 have = ring_w - ring_r, n = have < (u32)frames ? have : (u32)frames;
@@ -141,8 +165,10 @@ static void mv_close(void) {
     quit = 1;
     playing = 0;
     SDL_UnlockMutex(lock);
+#ifndef KH1_WASM
     if (th) SDL_WaitThread(th, 0);
     th = 0;
+#endif
     release();
     open_now = 0;
 }
@@ -191,8 +217,11 @@ bad:
 
 static int mv_ready(void) { return failed ? -1 : 1; }
 static void mv_start(void) {
+    at = 0;
+#ifndef KH1_WASM
     th = SDL_CreateThread(run, "kh1_movie", 0);
     if (!th) failed = 1;
+#endif
     SDL_LockMutex(lock);
     tick0 = stall = SDL_GetTicks();
     last_poll_clock = -1;
@@ -277,6 +306,8 @@ const u32 *kh1_pc_movie_picture(int *w, int *h, int *fresh) {
 static const KH1MoviePlayer player = { mv_open, mv_ready, mv_start, mv_pause, mv_fade, mv_poll, mv_close };
 void kh1_pc_movie_init(void) {
     if (!kh1_pc.movies) return;
+#ifndef KH1_WASM
     lock = SDL_CreateMutex();
+#endif
     kh1_movie_player = &player;
 }

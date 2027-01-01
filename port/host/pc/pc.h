@@ -28,8 +28,9 @@ void kh1_pc_pad_event(const void *e); /* pad.c: an SDL_Event */
 void kh1_pc_pad_init(void);
 void kh1_pc_audio_init(void);         /* audio.c: before the game's main */
 void kh1_pc_audio_quit(void);
-void kh1_pc_audio_lock(void);         /* the output's callback held off */
-void kh1_pc_audio_unlock(void);
+#ifdef KH1_WASM
+void kh1_pc_audio_step(void);         /* once a frame */
+#endif
 int kh1_pc_audio_on(void);            /* the output device runs: it is the movies' clock */
 void kh1_pc_movie_init(void);         /* movie.c */
 /* audio.c's callback: the movie's sound added to out (stereo pairs, 48 kHz) */

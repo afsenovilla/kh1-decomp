@@ -1,7 +1,13 @@
 /* The GL entry points the PC renderer uses (glr.c), loaded through SDL: the part GL 3.3 core and GLES 3.0 share. */
 #ifndef KH1_PC_GLAPI_H
 #define KH1_PC_GLAPI_H
-#ifdef KH1_GLES
+#if defined(KH1_WASM) /* the numbers and prototypes of desktop GL's headers; each call is the host's (wasm/host.c) */
+#define GL_GLEXT_PROTOTYPES 1
+#define APIENTRY
+#define GLAPI extern
+#include <GL/gl.h>
+#include <GL/glext.h>
+#elif defined(KH1_GLES)
 #include <GLES3/gl3.h>
 #else
 #define GL_GLEXT_PROTOTYPES 1
@@ -23,7 +29,11 @@
     X(CompileShader) X(GetShaderiv) X(GetShaderInfoLog) X(DeleteShader) X(CreateProgram) X(AttachShader)            \
     X(BindAttribLocation) X(LinkProgram) X(GetProgramiv) X(GetProgramInfoLog) X(UseProgram) X(GetUniformLocation)   \
     X(Uniform1i) X(Uniform2f) X(Uniform4f) X(Uniform4fv) X(GetUniformBlockIndex) X(UniformBlockBinding) X(Finish)
+#ifdef KH1_WASM
+#include "wasm/glq.h"
+#else
 #define X(n) extern __typeof__(gl##n) *q##n;
 KH1_GL_LIST(X)
 #undef X
+#endif
 #endif
