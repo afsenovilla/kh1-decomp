@@ -13,7 +13,9 @@ at() { # the middle of the view with this text
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb exec-out cat /sdcard/ui.xml | python3 -c '
 import re, sys
-m = re.search(r"text=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]" % re.escape(sys.argv[1]), sys.stdin.read())
+ui = sys.stdin.read()
+m = re.search(r"text=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]" % re.escape(sys.argv[1]), ui)
+if not m: sys.exit("on the screen: %s" % [t for t in re.findall(r"text=\"([^\"]*)\"", ui) if t])
 x0, y0, x1, y1 = map(int, m.groups())
 print((x0 + x1) // 2, (y0 + y1) // 2)' "$1"
 }
@@ -21,7 +23,7 @@ fail() {
   shot failed || true
   adb logcat -d > "$OUT/logcat.txt"
   adb exec-out cat $D/output.txt | tail -n 30 || true
-  grep -a "FATAL\|DEBUG  \|kh1\|SDL" "$OUT/logcat.txt" | tail -n 60 || true
+  grep -a "FATAL\|DEBUG  \|AndroidRuntime\| kh1 \|SDL" "$OUT/logcat.txt" | tail -n 60 || true
   echo "emulator: $1"
   exit 1
 }
@@ -29,6 +31,7 @@ adb root >/dev/null 2>&1 || true
 adb wait-for-device
 adb install -r "$APK" >/dev/null
 adb shell settings put global window_animation_scale 0
+adb shell settings put secure immersive_mode_confirmations confirmed # (Android's own "viewing full screen" notice)
 adb shell am start -W -n $P/.LauncherActivity >/dev/null
 sleep 3
 adb push "$ISO" $D/game.iso >/dev/null

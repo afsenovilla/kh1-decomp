@@ -122,6 +122,7 @@ jobs:
             > "$RUNNER_TEMP/emu.log" 2>&1 &
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' ||
             { tail -n 40 "$RUNNER_TEMP/emu.log"; df -h; exit 1; }
+          sudo apt-get install -y -qq imagemagick >/dev/null
           sleep 10
           bash port/tests/android/emulator.sh "$RUNNER_TEMP/kh1-x86_64.apk" "$RUNNER_TEMP/blank.iso" "$RUNNER_TEMP/emu"
       - uses: actions/upload-artifact@v4
